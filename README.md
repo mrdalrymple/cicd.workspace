@@ -9,14 +9,14 @@ they are not submodules and their files are not tracked here.
 Install Git and PowerShell, clone this workspace repository, then run:
 
 ```powershell
-.\scripts\init.ps1
+.\ws.ps1 init
 ```
 
-The script reads `workspace.json` and clones missing repositories into their
-listed paths. It verifies the `origin` of existing checkouts and adds `origin`
-when an existing checkout has none. It does not fetch, pull, reset, or overwrite
-existing files. If a target directory contains files but is not the expected
-Git checkout, the script stops and explains the conflict.
+The `init` action reads `workspace.json` and clones missing repositories into
+their listed paths. It verifies the `origin` of existing checkouts and adds
+`origin` when an existing checkout has none. It does not fetch, pull, reset, or
+overwrite existing files. If a target directory contains files but is not the
+expected Git checkout, the command stops and explains the conflict.
 
 All listed repositories must be accessible to you. Configure Git credentials
 before setup if any repository is private.
