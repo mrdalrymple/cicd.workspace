@@ -1,0 +1,24 @@
+{
+  "repositories": [
+    {
+      "name": "CI/CD tool",
+      "path": "tool",
+      "url": "https://github.com/mrdalrymple/cicd.tool"
+    },
+    {
+      "name": "CI/CD control",
+      "path": "lab/control",
+      "url": "https://github.com/mrdalrymple/cicd.control"
+    },
+    {
+      "name": "Project app",
+      "path": "lab/project-app",
+      "url": "https://github.com/mrdalrymple/cicd.project-app"
+    },
+    {
+      "name": "Project app B",
+      "path": "lab/project-app-b",
+      "url": "https://github.com/mrdalrymple/cicd.project-app-b"
+    }
+  ]
+}
