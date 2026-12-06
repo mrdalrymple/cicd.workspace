@@ -14,7 +14,7 @@ The tool does not run against these checkouts directly. The dev wrappers (`tool/
 
 To change lab configuration while the tool is running, edit and push from `lab/control`. The running tool fast-forwards `tool/.dev/control` from the remote when it syncs, so unpushed commits are not seen. Likewise, builds read target repos through their remotes, so push changes to `project-app` before building them.
 
-Running a pipeline needs Docker available. Once the control repo lists a target repo, build one of its commits with `tool/dev.ps1 run <workspace> <repo-url> <full-sha>`, or from the web UI.
+Running a pipeline needs Docker available. Once the control repo lists a target repo, build one of its commits with `tool/dev.ps1 run <repo-url> <full-sha>` (the wrapper sets `CICD_WORKSPACE`; outside the wrappers add `-w <workspace>`), or from the web UI.
 
 ## Mixed-OS and cross-repo status
 
