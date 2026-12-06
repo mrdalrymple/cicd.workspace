@@ -1,8 +1,9 @@
 param(
     [Parameter(Position = 0)]
-    [string]$Target,
+    [string]$Target = 'all',
 
-    [switch]$Yes
+    # Ask for confirmation before deleting. Off by default for speed.
+    [switch]$Prompt
 )
 
 $ErrorActionPreference = 'Stop'
@@ -37,16 +38,19 @@ function Clear-Builds {
     }
 }
 
+$skipPrompt = -not $Prompt.IsPresent
+
+# With no target, 'all' runs every cleanup. Add new ones here and to 'all'.
 switch ($Target) {
-    'builds' {
-        Clear-Builds -SkipPrompt $Yes.IsPresent
+    'all' {
+        Clear-Builds -SkipPrompt $skipPrompt
     }
 
-    '' {
-        throw 'Specify what to clean. Usage: .\clean.ps1 <builds> [-Yes]'
+    'builds' {
+        Clear-Builds -SkipPrompt $skipPrompt
     }
 
     default {
-        throw "Unknown target '$Target'. Available targets: builds."
+        throw "Unknown target '$Target'. Available targets: all, builds."
     }
 }

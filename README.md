@@ -41,8 +41,9 @@ To change the repositories or their local paths, edit `workspace.json`.
 (`tool/.dev/workspace`). Build the tool first with `tool\build.ps1`.
 
 ```powershell
-.\clean.ps1 builds        # delete all completed build runs and artifacts (asks first)
-.\clean.ps1 builds -Yes   # same, without the prompt
+.\clean.ps1           # clean everything, no prompt (currently: completed build runs and artifacts)
+.\clean.ps1 builds    # clean just one target
+.\clean.ps1 -Prompt   # ask for confirmation first
 ```
 
 Active runs are kept. More cleanup targets can be added to the script.
