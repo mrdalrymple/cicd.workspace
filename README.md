@@ -34,3 +34,11 @@ pushed independently. The root `.gitignore` keeps those checkouts out of this
 workspace repository.
 
 To change the repositories or their local paths, edit `workspace.json`.
+
+## Test the setup script
+
+`ws.ps1` has tests that use throwaway local repositories and need no network or extra modules:
+
+```powershell
+pwsh -NoProfile -File .\tests\ws.tests.ps1
+```
