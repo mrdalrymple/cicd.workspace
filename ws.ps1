@@ -9,15 +9,20 @@ param(
 $ErrorActionPreference = 'Stop'
 
 if (-not $Action) {
-    throw 'Specify an action. Usage: .\ws.ps1 init [-WorkspaceRoot <path>]'
+    throw 'Specify an action. Usage: .\ws.ps1 <init|status> [workspace-root]'
 }
 
 function Normalize-Remote {
     param([string]$Url)
 
+    # Reduce https://, ssh://, and scp-style (user@host:path) remotes to host/path
+    # so equivalent remotes compare equal.
     $normalized = $Url.Trim()
-    if ($normalized -match '^git@github\.com:(.+)$') {
-        $normalized = "https://github.com/$($Matches[1])"
+    if ($normalized -match '^[a-z][a-z0-9+.-]*://(?:[^@/]+@)?([^/:]+)(?::\d+)?/(.+)$') {
+        $normalized = "$($Matches[1])/$($Matches[2])"
+    }
+    elseif ($normalized -match '^(?:[^@/\\]+@)?([^/:\\]{2,}):(.+)$') {
+        $normalized = "$($Matches[1])/$($Matches[2])"
     }
 
     $normalized = $normalized.TrimEnd('/')
@@ -28,7 +33,7 @@ function Normalize-Remote {
     return $normalized.ToLowerInvariant()
 }
 
-function Initialize-Workspace {
+function Get-WorkspaceRepositories {
     param([string]$Root)
 
     if (-not (Get-Command git -ErrorAction SilentlyContinue)) {
@@ -56,7 +61,7 @@ function Initialize-Workspace {
     ) + [System.IO.Path]::DirectorySeparatorChar
 
     foreach ($repository in $manifest.repositories) {
-        if (-not $repository.name -or -not $repository.path -or -not $repository.url) {
+        if (-not $repository.name -or -not $repository.path -or -not $repository.Url) {
             throw 'Each repository entry must have name, path, and url fields.'
         }
 
@@ -64,17 +69,33 @@ function Initialize-Workspace {
             (Join-Path $Root $repository.path)
         )
         if (-not $targetPath.StartsWith($rootPrefix, [StringComparison]::OrdinalIgnoreCase)) {
-            throw "Repository path must be inside the workspace: $($repository.path)"
+            throw "Repository path must be inside the workspace: $($repository.Path)"
         }
 
-        Write-Host "Checking $($repository.name) ($($repository.path))..."
+        [pscustomobject]@{
+            Name       = $repository.name
+            Path       = $repository.path
+            Url        = $repository.Url
+            TargetPath = $targetPath
+        }
+    }
+}
 
-        $isCheckout = $false
-        if (Test-Path -LiteralPath $targetPath -PathType Container) {
+function Initialize-Workspace {
+    param([string]$Root)
+
+    foreach ($repository in Get-WorkspaceRepositories -Root $Root) {
+        $targetPath = $repository.TargetPath
+
+        Write-Host "Checking $($repository.Name) ($($repository.Path))..."
+
+        # An empty directory has nothing to preserve, so it is cloned into below.
+        # Checking it with git would wrongly resolve to the enclosing workspace repo.
+        $hasContent = (Test-Path -LiteralPath $targetPath -PathType Container) -and
+            (@(Get-ChildItem -LiteralPath $targetPath -Force).Count -gt 0)
+        if ($hasContent) {
             $repoRoot = & git -C $targetPath rev-parse --show-toplevel 2>$null
-            $isCheckout = ($LASTEXITCODE -eq 0)
-
-            if ($isCheckout) {
+            if ($LASTEXITCODE -eq 0) {
                 $repoRoot = [System.IO.Path]::GetFullPath(($repoRoot | Out-String).Trim())
                 if (-not $repoRoot.Equals($targetPath, [StringComparison]::OrdinalIgnoreCase)) {
                     throw "Path is inside a different Git checkout: $targetPath"
@@ -83,36 +104,77 @@ function Initialize-Workspace {
                 $origin = & git -C $targetPath remote get-url origin 2>$null
                 if ($LASTEXITCODE -eq 0) {
                     if ((Normalize-Remote ($origin | Out-String)) -ne
-                        (Normalize-Remote $repository.url)) {
-                        throw "The origin for '$($repository.name)' does not match $($repository.url)"
+                        (Normalize-Remote $repository.Url)) {
+                        throw "The origin for '$($repository.Name)' does not match $($repository.Url)"
                     }
                 }
                 else {
-                    & git -C $targetPath remote add origin $repository.url
+                    & git -C $targetPath remote add origin $repository.Url
                     if ($LASTEXITCODE -ne 0) {
-                        throw "Could not set origin for '$($repository.name)'."
+                        throw "Could not set origin for '$($repository.Name)'."
                     }
-                    Write-Host "  Added origin: $($repository.url)"
+                    Write-Host "  Added origin: $($repository.Url)"
                 }
 
                 Write-Host '  Existing checkout verified; leaving its working tree unchanged.'
                 continue
             }
 
-            if (@(Get-ChildItem -LiteralPath $targetPath -Force).Count -gt 0) {
-                throw "Target exists but is not a Git checkout; move or preserve it before setup: $targetPath"
-            }
+            throw "Target exists but is not a Git checkout; move or preserve it before setup: $targetPath"
         }
 
         $parentPath = Split-Path -Parent $targetPath
         New-Item -ItemType Directory -Path $parentPath -Force | Out-Null
-        & git clone -- $repository.url $targetPath
+        & git clone -- $repository.Url $targetPath
         if ($LASTEXITCODE -ne 0) {
-            throw "Clone failed for '$($repository.name)' ($($repository.url))."
+            throw "Clone failed for '$($repository.Name)' ($($repository.Url))."
         }
     }
 
-    Write-Host "Workspace setup complete: $Root"
+    Write-Host 'Workspace setup complete.'
+}
+
+function Show-WorkspaceStatus {
+    param([string]$Root)
+
+    foreach ($repository in Get-WorkspaceRepositories -Root $Root) {
+        $targetPath = $repository.TargetPath
+        $label = '{0,-20}' -f $repository.Path
+
+        $isCheckout = $false
+        if (Test-Path -LiteralPath $targetPath -PathType Container) {
+            $repoRoot = & git -C $targetPath rev-parse --show-toplevel 2>$null
+            if ($LASTEXITCODE -eq 0) {
+                $repoRoot = [System.IO.Path]::GetFullPath(($repoRoot | Out-String).Trim())
+                $isCheckout = $repoRoot.Equals($targetPath, [StringComparison]::OrdinalIgnoreCase)
+            }
+        }
+
+        if (-not $isCheckout) {
+            Write-Host "$label missing (run .\ws.ps1 init)"
+            continue
+        }
+
+        $branch = (& git -C $targetPath branch --show-current | Out-String).Trim()
+        if (-not $branch) {
+            $branch = '(detached)'
+        }
+
+        $dirty = @(& git -C $targetPath status --porcelain).Count
+        $state = if ($dirty -gt 0) { "$dirty changed" } else { 'clean' }
+
+        # Compares with the last fetched upstream; this does not contact the remote.
+        $counts = & git -C $targetPath rev-list --left-right --count '@{upstream}...HEAD' 2>$null
+        if ($LASTEXITCODE -eq 0) {
+            $behind, $ahead = ($counts | Out-String).Trim() -split '\s+'
+            $sync = "ahead $ahead, behind $behind"
+        }
+        else {
+            $sync = 'no upstream'
+        }
+
+        Write-Host "$label $branch  $state  $sync"
+    }
 }
 
 switch ($Action) {
@@ -120,7 +182,11 @@ switch ($Action) {
         Initialize-Workspace -Root $WorkspaceRoot
     }
 
+    'status' {
+        Show-WorkspaceStatus -Root $WorkspaceRoot
+    }
+
     default {
-        throw "Unknown action '$Action'. Available actions: init."
+        throw "Unknown action '$Action'. Available actions: init, status."
     }
 }

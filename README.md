@@ -18,6 +18,8 @@ their listed paths. It verifies the `origin` of existing checkouts and adds
 overwrite existing files. If a target directory contains files but is not the
 expected Git checkout, the command stops and explains the conflict.
 
+Run `.\ws.ps1 status` at any time to see each repository's branch, whether it has local changes, and how far it is ahead of or behind its upstream (as of the last fetch).
+
 All listed repositories must be accessible to you. Configure Git credentials
 before setup if any repository is private.
 
