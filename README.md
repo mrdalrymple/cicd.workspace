@@ -35,6 +35,18 @@ workspace repository.
 
 To change the repositories or their local paths, edit `workspace.json`.
 
+## Clean up development state
+
+`clean.ps1` removes development leftovers from the dev workspace
+(`tool/.dev/workspace`). Build the tool first with `tool\build.ps1`.
+
+```powershell
+.\clean.ps1 builds        # delete all completed build runs and artifacts (asks first)
+.\clean.ps1 builds -Yes   # same, without the prompt
+```
+
+Active runs are kept. More cleanup targets can be added to the script.
+
 ## Test the setup script
 
 `ws.ps1` has tests that use throwaway local repositories and need no network or extra modules:
