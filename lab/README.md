@@ -19,4 +19,4 @@ Running a pipeline needs Docker available. Once the control repo lists a target 
 ## Mixed-OS and cross-repo status
 
 - Both lab repos build a Linux stage and a Windows stage. Docker Desktop exposes one engine at a time, so a full run needs both a Linux and a Windows Docker context reachable; otherwise one stage fails with a platform error. The Linux stages were verified directly in Docker; the Windows images and stages have not been run.
-- `project-app-b` declares `mrdalrymple/greet` as a package dependency. The tool does not resolve package dependencies yet, so its pipeline validates (`cicd validate`) but fails at inbox transfer when run.
+- `project-app-b` depends on the `mrdalrymple/greet` package, so build `project-app` (the head of its default branch, which moves the `0.1.0` label) first. Until then a build of `project-app-b` is blocked.
