@@ -205,9 +205,70 @@ try {
         Assert-True ($changed.Output -match 'ahead 1, behind 0') "ahead output was: $($changed.Output)"
     }
 
+    $identity = @('-c', 'user.name=Test', '-c', 'user.email=test@example.com')
+
+    Test-Case 'push sends current branches, including new ones' {
+        $remoteA = New-Remote 'push-a'
+        $remoteB = New-Remote 'push-b'
+        $root = New-Workspace 'push' @(
+            @{ name = 'A'; path = 'a'; url = $remoteA },
+            @{ name = 'B'; path = 'b'; url = $remoteB },
+            @{ name = 'C'; path = 'c'; url = $remoteA })
+        [void](Invoke-Ws @('init', $root))
+        Remove-Item -LiteralPath (Join-Path $root 'c') -Recurse -Force
+        $a = Join-Path $root 'a'
+        $b = Join-Path $root 'b'
+        Invoke-Git $a ($identity + @('commit', '-q', '--allow-empty', '-m', 'on main'))
+        Invoke-Git $b @('switch', '-q', '-c', 'feature')
+        Invoke-Git $b ($identity + @('commit', '-q', '--allow-empty', '-m', 'on feature'))
+
+        $result = Invoke-Ws @('push', $root)
+        Assert-True ($result.ExitCode -eq 0) "push should succeed: $($result.Output)"
+        Assert-True ((& git -C $remoteA log -1 --format=%s main) -eq 'on main') 'main should be pushed'
+        Assert-True ((& git -C $remoteB log -1 --format=%s feature) -eq 'on feature') 'a new branch should be pushed'
+        Assert-True ((& git -C $b rev-parse --abbrev-ref 'feature@{upstream}') -eq 'origin/feature') 'the new branch should track origin'
+        Assert-True ($result.Output -match 'Skipped: missing') "missing checkouts should be reported: $($result.Output)"
+    }
+
+    Test-Case 'sync fast-forwards, and a diverged repository does not stop the rest' {
+        $remoteA = New-Remote 'sync-a'
+        $remoteB = New-Remote 'sync-b'
+        $root = New-Workspace 'sync' @(
+            @{ name = 'A'; path = 'a'; url = $remoteA },
+            @{ name = 'B'; path = 'b'; url = $remoteB })
+        [void](Invoke-Ws @('init', $root))
+        foreach ($name in 'sync-a', 'sync-b') {
+            $seed = Join-Path $scratch "$name-seed"
+            Invoke-Git $seed ($identity + @('commit', '-q', '--allow-empty', '-m', 'from elsewhere'))
+            Invoke-Git $seed @('push', '-q', (Join-Path $scratch "$name.git"), 'main')
+        }
+        $a = Join-Path $root 'a'
+        $b = Join-Path $root 'b'
+        Invoke-Git $a ($identity + @('commit', '-q', '--allow-empty', '-m', 'local only'))
+
+        $result = Invoke-Ws @('sync', $root)
+        Assert-True ($result.ExitCode -ne 0 -and $result.Output -match 'Failed: a') "divergence should fail: $($result.Output)"
+        Assert-True ((& git -C $a log -1 --format=%s) -eq 'local only') 'a diverged branch must be left alone'
+        Assert-True ((& git -C $b log -1 --format=%s) -eq 'from elsewhere') 'the other repository should still sync'
+    }
+
+    Test-Case 'sync skips detached HEAD and branches with no upstream' {
+        $root = New-Workspace 'skips' @(
+            @{ name = 'A'; path = 'a'; url = $remote },
+            @{ name = 'B'; path = 'b'; url = $remote })
+        [void](Invoke-Ws @('init', $root))
+        Invoke-Git (Join-Path $root 'a') @('switch', '-q', '--detach')
+        Invoke-Git (Join-Path $root 'b') @('switch', '-q', '-c', 'unpublished')
+
+        $sync = Invoke-Ws @('sync', $root)
+        Assert-True ($sync.ExitCode -eq 0) "skips are not failures: $($sync.Output)"
+        Assert-True ($sync.Output -match 'detached HEAD') "sync output was: $($sync.Output)"
+        Assert-True ($sync.Output -match 'unpublished has no upstream') "sync output was: $($sync.Output)"
+    }
+
     Test-Case 'unknown or missing actions fail with guidance' {
         $unknown = Invoke-Ws @('frobnicate')
-        Assert-True ($unknown.ExitCode -ne 0 -and $unknown.Output -match 'init, status') "unknown action output was: $($unknown.Output)"
+        Assert-True ($unknown.ExitCode -ne 0 -and $unknown.Output -match 'init, status, sync, push') "unknown action output was: $($unknown.Output)"
         $none = Invoke-Ws @()
         Assert-True ($none.ExitCode -ne 0 -and $none.Output -match 'Usage') "missing action output was: $($none.Output)"
     }

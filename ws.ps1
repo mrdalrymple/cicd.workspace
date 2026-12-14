@@ -9,7 +9,7 @@ param(
 $ErrorActionPreference = 'Stop'
 
 if (-not $Action) {
-    throw 'Specify an action. Usage: .\ws.ps1 <init|status> [workspace-root]'
+    throw 'Specify an action. Usage: .\ws.ps1 <init|status|sync|push> [workspace-root]'
 }
 
 function Normalize-Remote {
@@ -81,6 +81,24 @@ function Get-WorkspaceRepositories {
     }
 }
 
+function Test-Checkout {
+    # True only when the path is the top level of its own checkout; a plain
+    # directory inside the workspace would otherwise resolve to the workspace repo.
+    param([string]$Path)
+
+    if (-not (Test-Path -LiteralPath $Path -PathType Container)) {
+        return $false
+    }
+
+    $repoRoot = & git -C $Path rev-parse --show-toplevel 2>$null
+    if ($LASTEXITCODE -ne 0) {
+        return $false
+    }
+
+    $repoRoot = [System.IO.Path]::GetFullPath(($repoRoot | Out-String).Trim())
+    return $repoRoot.Equals($Path, [StringComparison]::OrdinalIgnoreCase)
+}
+
 function Initialize-Workspace {
     param([string]$Root)
 
@@ -141,16 +159,7 @@ function Show-WorkspaceStatus {
         $targetPath = $repository.TargetPath
         $label = '{0,-20}' -f $repository.Path
 
-        $isCheckout = $false
-        if (Test-Path -LiteralPath $targetPath -PathType Container) {
-            $repoRoot = & git -C $targetPath rev-parse --show-toplevel 2>$null
-            if ($LASTEXITCODE -eq 0) {
-                $repoRoot = [System.IO.Path]::GetFullPath(($repoRoot | Out-String).Trim())
-                $isCheckout = $repoRoot.Equals($targetPath, [StringComparison]::OrdinalIgnoreCase)
-            }
-        }
-
-        if (-not $isCheckout) {
+        if (-not (Test-Checkout $targetPath)) {
             Write-Host "$label missing (run .\ws.ps1 init)"
             continue
         }
@@ -177,6 +186,82 @@ function Show-WorkspaceStatus {
     }
 }
 
+function Invoke-OnCurrentBranches {
+    # Runs the action in every checkout that is on a branch. A failure in one
+    # repository does not stop the others; the script exits non-zero at the end.
+    param(
+        [string]$Root,
+        [scriptblock]$Body
+    )
+
+    $failed = @()
+    foreach ($repository in Get-WorkspaceRepositories -Root $Root) {
+        Write-Host "$($repository.Name) ($($repository.Path))..."
+
+        if (-not (Test-Checkout $repository.TargetPath)) {
+            Write-Host '  Skipped: missing (run .\ws.ps1 init)'
+            continue
+        }
+
+        $branch = (& git -C $repository.TargetPath branch --show-current | Out-String).Trim()
+        if (-not $branch) {
+            Write-Host '  Skipped: detached HEAD'
+            continue
+        }
+
+        if (-not (& $Body $repository.TargetPath $branch)) {
+            Write-Host "  FAILED on $branch (see the Git output above)"
+            $failed += $repository.Path
+        }
+    }
+
+    if ($failed.Count -gt 0) {
+        Write-Host "Failed: $($failed -join ', ')"
+        exit 1
+    }
+}
+
+function Test-Upstream {
+    param([string]$Path, [string]$Branch)
+
+    # Read from config so that a branch whose upstream was deleted still counts.
+    & git -C $Path config --get "branch.$Branch.merge" | Out-Null
+    return $LASTEXITCODE -eq 0
+}
+
+function Sync-Workspace {
+    param([string]$Root)
+
+    Invoke-OnCurrentBranches -Root $Root -Body {
+        param($path, $branch)
+
+        if (-not (Test-Upstream $path $branch)) {
+            Write-Host "  Skipped: $branch has no upstream"
+            return $true
+        }
+
+        # Fast-forward only: never merge, rebase, or stash on the user's behalf.
+        & git -C $path pull --ff-only --no-rebase --no-autostash | Out-Host
+        return $LASTEXITCODE -eq 0
+    }
+}
+
+function Push-Workspace {
+    param([string]$Root)
+
+    Invoke-OnCurrentBranches -Root $Root -Body {
+        param($path, $branch)
+
+        if (Test-Upstream $path $branch) {
+            & git -C $path push | Out-Host
+        }
+        else {
+            & git -C $path push --set-upstream origin $branch | Out-Host
+        }
+        return $LASTEXITCODE -eq 0
+    }
+}
+
 switch ($Action) {
     'init' {
         Initialize-Workspace -Root $WorkspaceRoot
@@ -186,7 +271,15 @@ switch ($Action) {
         Show-WorkspaceStatus -Root $WorkspaceRoot
     }
 
+    'sync' {
+        Sync-Workspace -Root $WorkspaceRoot
+    }
+
+    'push' {
+        Push-Workspace -Root $WorkspaceRoot
+    }
+
     default {
-        throw "Unknown action '$Action'. Available actions: init, status."
+        throw "Unknown action '$Action'. Available actions: init, status, sync, push."
     }
 }

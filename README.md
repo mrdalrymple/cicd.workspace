@@ -23,6 +23,20 @@ Run `.\ws.ps1 status` at any time to see each repository's branch, whether it ha
 All listed repositories must be accessible to you. Configure Git credentials
 before setup if any repository is private.
 
+## Day-to-day
+
+```powershell
+.\ws.ps1 sync   # fast-forward each repository's current branch
+.\ws.ps1 push   # push each repository's current branch
+```
+
+`sync` only fast-forwards: a branch that has diverged, or local changes that
+would be overwritten, are reported as failures and left alone. Branches with no
+upstream are skipped. `push` publishes a branch that has no upstream yet to
+`origin` and tracks it. Both skip missing checkouts and detached HEADs, carry on
+past a failing repository, and exit non-zero if any failed. They cover the
+repositories in `workspace.json`, not this workspace repository itself.
+
 ## Repositories
 
 - `tool/` — the CI/CD tool under development
