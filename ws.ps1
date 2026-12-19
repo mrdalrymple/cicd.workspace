@@ -1,3 +1,34 @@
+<#
+.SYNOPSIS
+Manages the repositories listed in workspace.json.
+
+.DESCRIPTION
+Clones, inspects, syncs, and pushes every repository in the workspace
+manifest. Run without arguments, or with -h or --help, for a short usage
+screen.
+
+.PARAMETER Action
+The command to run:
+  init    Clone missing repositories and verify existing checkouts.
+  status  Show branch, local changes, and ahead/behind for each repository.
+  sync    Fast-forward each repository from its upstream (pull --ff-only).
+  push    Push each repository, setting the upstream on first push.
+  help    Show the usage screen.
+
+.PARAMETER WorkspaceRoot
+Directory that contains workspace.json. Defaults to the script's folder.
+
+.PARAMETER Help
+Show the usage screen.
+
+.EXAMPLE
+.\ws.ps1 status
+Show the state of every repository in the workspace.
+
+.EXAMPLE
+.\ws.ps1 init C:\work\cicd
+Clone the repositories listed in C:\work\cicd\workspace.json.
+#>
 param(
     [Parameter(Position = 0)]
     [string]$Action,
