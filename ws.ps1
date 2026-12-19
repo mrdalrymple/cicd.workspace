@@ -3,13 +3,63 @@ param(
     [string]$Action,
 
     [Parameter(Position = 1)]
-    [string]$WorkspaceRoot
+    [string]$WorkspaceRoot,
+
+    [Alias('h')]
+    [switch]$Help
 )
 
 $ErrorActionPreference = 'Stop'
 
+function Show-Usage {
+    $useColor = -not $env:NO_COLOR
+    $heading = { param($Text) if ($useColor) { Write-Host $Text -ForegroundColor Cyan } else { Write-Host $Text } }
+
+    & $heading 'ws - manage the repositories listed in workspace.json'
+    Write-Host ''
+    & $heading 'USAGE'
+    Write-Host '  .\ws.ps1 <command> [workspace-root]'
+    Write-Host ''
+    & $heading 'COMMANDS'
+    Write-Host '  init      Clone missing repositories and verify existing checkouts'
+    Write-Host '  status    Show branch, local changes, and ahead/behind for each repository'
+    Write-Host '  sync      Fast-forward each repository from its upstream (pull --ff-only)'
+    Write-Host '  push      Push each repository (sets upstream on first push)'
+    Write-Host '  help      Show this help'
+    Write-Host ''
+    & $heading 'ARGUMENTS'
+    Write-Host '  workspace-root   Directory containing workspace.json (default: the script folder)'
+    Write-Host ''
+    & $heading 'OPTIONS'
+    Write-Host '  -h, --help       Show this help'
+    Write-Host ''
+    & $heading 'EXAMPLES'
+    Write-Host '  .\ws.ps1 status'
+    Write-Host '  .\ws.ps1 init C:\work\cicd'
+}
+
+function Stop-WithError {
+    param([string]$Message, [int]$Code = 1)
+
+    if ($env:NO_COLOR) { Write-Host "error: $Message" }
+    else { Write-Host 'error: ' -ForegroundColor Red -NoNewline; Write-Host $Message }
+    exit $Code
+}
+
+if ($Help -or $Action -in @('help', '--help', '-h')) {
+    Show-Usage
+    exit 0
+}
+
 if (-not $Action) {
-    throw 'Specify an action. Usage: .\ws.ps1 <init|status|sync|push> [workspace-root]'
+    Show-Usage
+    exit 0
+}
+
+if ($Action -notin @('init', 'status', 'sync', 'push')) {
+    Write-Host "error: unknown command '$Action'" -ForegroundColor Red
+    Write-Host "Run '.\ws.ps1 --help' to see available commands."
+    exit 2
 }
 
 function Normalize-Remote {
@@ -262,24 +312,15 @@ function Push-Workspace {
     }
 }
 
-switch ($Action) {
-    'init' {
-        Initialize-Workspace -Root $WorkspaceRoot
+# Failures are reported as a one-line message instead of a PowerShell stack trace.
+try {
+    switch ($Action) {
+        'init'   { Initialize-Workspace -Root $WorkspaceRoot }
+        'status' { Show-WorkspaceStatus -Root $WorkspaceRoot }
+        'sync'   { Sync-Workspace -Root $WorkspaceRoot }
+        'push'   { Push-Workspace -Root $WorkspaceRoot }
     }
-
-    'status' {
-        Show-WorkspaceStatus -Root $WorkspaceRoot
-    }
-
-    'sync' {
-        Sync-Workspace -Root $WorkspaceRoot
-    }
-
-    'push' {
-        Push-Workspace -Root $WorkspaceRoot
-    }
-
-    default {
-        throw "Unknown action '$Action'. Available actions: init, status, sync, push."
-    }
+}
+catch {
+    Stop-WithError $_.Exception.Message
 }
