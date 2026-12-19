@@ -230,6 +230,41 @@ try {
         Assert-True ($result.Output -match 'Skipped: missing') "missing checkouts should be reported: $($result.Output)"
     }
 
+    Test-Case 'status, sync, and push include the workspace repository itself' {
+        $rootRemote = New-Remote 'self-root'
+        $remoteA = New-Remote 'self-a'
+        $root = New-Workspace 'self' @(@{ name = 'A'; path = 'a'; url = $remoteA })
+        [void](Invoke-Ws @('init', $root))
+        Invoke-Git $root @('init', '-q', '-b', 'main')
+        Invoke-Git $root @('remote', 'add', 'origin', $rootRemote)
+        Invoke-Git $root @('fetch', '-q', 'origin')
+        Invoke-Git $root @('reset', '-q', '--soft', 'origin/main')
+        Invoke-Git $root @('branch', '-q', '--set-upstream-to=origin/main')
+        Invoke-Git $root ($identity + @('commit', '-q', '--allow-empty', '-m', 'workspace change'))
+
+        $status = Invoke-Ws @('status', $root)
+        Assert-True ($status.Output -match '(?m)^\.\s+main.*ahead 1') "status should list the workspace repo: $($status.Output)"
+        $result = Invoke-Ws @('push', $root)
+        Assert-True ($result.ExitCode -eq 0) "push should succeed: $($result.Output)"
+        Assert-True ((& git -C $rootRemote log -1 --format=%s main) -eq 'workspace change') 'the workspace repo should be pushed'
+
+        $other = Join-Path $scratch 'self-other'
+        Invoke-Git '' @('clone', '-q', $rootRemote, $other)
+        Invoke-Git $other ($identity + @('commit', '-q', '--allow-empty', '-m', 'from elsewhere'))
+        Invoke-Git $other @('push', '-q', 'origin', 'main')
+        $sync = Invoke-Ws @('sync', $root)
+        Assert-True ($sync.ExitCode -eq 0) "sync should succeed: $($sync.Output)"
+        Assert-True ((& git -C $root log -1 --format=%s) -eq 'from elsewhere') 'the workspace repo should be synced'
+    }
+
+    Test-Case 'a workspace root that is not a checkout is skipped quietly' {
+        $remoteA = New-Remote 'noroot-a'
+        $root = New-Workspace 'noroot' @(@{ name = 'A'; path = 'a'; url = $remoteA })
+        [void](Invoke-Ws @('init', $root))
+        $result = Invoke-Ws @('status', $root)
+        Assert-True ($result.ExitCode -eq 0 -and $result.Output -notmatch 'missing') "status output was: $($result.Output)"
+    }
+
     Test-Case 'sync fast-forwards, and a diverged repository does not stop the rest' {
         $remoteA = New-Remote 'sync-a'
         $remoteB = New-Remote 'sync-b'
@@ -268,9 +303,11 @@ try {
 
     Test-Case 'unknown or missing actions fail with guidance' {
         $unknown = Invoke-Ws @('frobnicate')
-        Assert-True ($unknown.ExitCode -ne 0 -and $unknown.Output -match 'init, status, sync, push') "unknown action output was: $($unknown.Output)"
-        $none = Invoke-Ws @()
-        Assert-True ($none.ExitCode -ne 0 -and $none.Output -match 'Usage') "missing action output was: $($none.Output)"
+        Assert-True ($unknown.ExitCode -eq 2 -and $unknown.Output -match "unknown command 'frobnicate'" -and $unknown.Output -match '--help') "unknown action output was: $($unknown.Output)"
+        foreach ($help in @(@(), @('--help'), @('-h'), @('help'))) {
+            $shown = Invoke-Ws $help
+            Assert-True ($shown.ExitCode -eq 0 -and $shown.Output -match 'USAGE' -and $shown.Output -match 'COMMANDS') "help output for '$help' was: $($shown.Output)"
+        }
     }
 }
 finally {

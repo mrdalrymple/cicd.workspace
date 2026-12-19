@@ -115,7 +115,9 @@ function Normalize-Remote {
 }
 
 function Get-WorkspaceRepositories {
-    param([string]$Root)
+    # With -IncludeRoot the workspace repository itself comes first, but only
+    # when the workspace root is its own Git checkout.
+    param([string]$Root, [switch]$IncludeRoot)
 
     if (-not (Get-Command git -ErrorAction SilentlyContinue)) {
         throw 'Git was not found. Install Git and make sure it is on PATH.'
@@ -140,6 +142,15 @@ function Get-WorkspaceRepositories {
         [System.IO.Path]::DirectorySeparatorChar,
         [System.IO.Path]::AltDirectorySeparatorChar
     ) + [System.IO.Path]::DirectorySeparatorChar
+
+    if ($IncludeRoot -and (Test-Checkout $Root)) {
+        [pscustomobject]@{
+            Name       = 'Workspace'
+            Path       = '.'
+            Url        = $null
+            TargetPath = $Root
+        }
+    }
 
     foreach ($repository in $manifest.repositories) {
         if (-not $repository.name -or -not $repository.path -or -not $repository.Url) {
@@ -236,7 +247,7 @@ function Initialize-Workspace {
 function Show-WorkspaceStatus {
     param([string]$Root)
 
-    foreach ($repository in Get-WorkspaceRepositories -Root $Root) {
+    foreach ($repository in Get-WorkspaceRepositories -Root $Root -IncludeRoot) {
         $targetPath = $repository.TargetPath
         $label = '{0,-20}' -f $repository.Path
 
@@ -276,7 +287,7 @@ function Invoke-OnCurrentBranches {
     )
 
     $failed = @()
-    foreach ($repository in Get-WorkspaceRepositories -Root $Root) {
+    foreach ($repository in Get-WorkspaceRepositories -Root $Root -IncludeRoot) {
         Write-Host "$($repository.Name) ($($repository.Path))..."
 
         if (-not (Test-Checkout $repository.TargetPath)) {

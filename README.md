@@ -35,7 +35,8 @@ would be overwritten, are reported as failures and left alone. Branches with no
 upstream are skipped. `push` publishes a branch that has no upstream yet to
 `origin` and tracks it. Both skip missing checkouts and detached HEADs, carry on
 past a failing repository, and exit non-zero if any failed. They cover the
-repositories in `workspace.json`, not this workspace repository itself.
+repositories in `workspace.json` and this workspace repository itself. `status`
+lists it too.
 
 ## Repositories
 
